@@ -1,6 +1,8 @@
+import sqlite3
 import os
 from src.utils.logger import get_logger
 from src.utils import config
+db_path = os.path.join(os.path.dirname(__file__), "..", "database", "minisiem.db")
 
 logger = get_logger("LinuxCollector")
 
@@ -24,7 +26,7 @@ def collect_linux_logs(log_file="/var/log/auth.log", max_events=100):
                     "timestamp": " ".join(parts[0:3]),   # e.g. Jul 21 13:05:01
                     "source": "Linux",
                     "host": parts[3],                   # hostname
-                    "process": parts[4].split(":")[0],  # process name
+                    #"process": parts[4].split(":")[0],  # process name
                     "details": " ".join(parts[5:])      # rest of the message
                 }
                 collected.append(record)
@@ -39,7 +41,23 @@ def collect_linux_logs(log_file="/var/log/auth.log", max_events=100):
         logger.error(f"Error collecting Linux logs: {e}")
         return []
 
+
+def save_events(events):
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+
+    for e in events:
+        cursor.execute("""
+            INSERT INTO events (timestamp, source, host, details)
+            VALUES (?, ?, ?, ?, ?)
+        """, (e["timestamp"], e["source"], e["host"], e["details"]))
+
+    conn.commit()
+    conn.close()
+
+
 if __name__ == "__main__":
     events = collect_linux_logs(max_events=10)
     for e in events:
         print(e)
+    save_events(events)

@@ -1,6 +1,8 @@
 import win32evtlog
 from src.utils.logger import get_logger
 from src.utils import config
+db_path = os.path.join(os.path.dirname(__file__), "..", "database", "minisiem.db")
+conn = sqlite3.connect(db_path)
 
 logger = get_logger("WindowsCollector")
 

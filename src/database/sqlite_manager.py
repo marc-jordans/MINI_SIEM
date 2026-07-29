@@ -1,7 +1,9 @@
+from pathlib import Path
 from sqlalchemy import create_engine, Column, Integer, String, DateTime, MetaData, Table, insert
 from datetime import datetime
 
-engine = create_engine("sqlite:///minisiem.db")
+DB_PATH = Path(__file__).resolve().parents[2] / "mini_siem.db"
+engine = create_engine(f"sqlite:///{DB_PATH}", echo=False)
 metadata = MetaData()
 
 events = Table("events", metadata,
@@ -13,6 +15,7 @@ events = Table("events", metadata,
     Column("host", String),
     Column("severity", String),
     Column("details", String),
+    Column("raw", String),
 )
 
 alerts = Table("alerts", metadata,
@@ -33,6 +36,23 @@ rules = Table("rules", metadata,
 # Create tables if they don't exist
 metadata.create_all(engine)
 
+
+DB_PATH = Path(__file__).resolve().parents[2] / "mini_siem.db"
+
+def init_db():
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        timestamp TEXT,
+        source TEXT,
+        event_type TEXT,
+        raw TEXT
+    )
+    """)
+    conn.commit()
+    conn.close()
 
 # --- Insert functions ---
 def insert_event(event_data: dict):

@@ -1,11 +1,39 @@
+from pathlib import Path
 from datetime import datetime
-from src.utils.logger import get_logger
-from src.database.sqlite_manager import engine, events
 from sqlalchemy import insert
+from src.database.sqlite_manager import engine, events
+from src.utils.logger import get_logger
 
+LOG_DIR = Path(__file__).resolve().parents[2] / "logs"
 logger = get_logger("SyslogParser")
 
-def normalize_syslog_event(raw_event):
+def parse_timestamp(ts: str):
+    """
+    Extract timestamp from syslog message if present.
+    Example syslog: "<13>Jul 21 13:00:00 hostname process: message"
+    """
+    try:
+        ts_with_year = f"{datetime.now().year} {ts}"
+        return datetime.strptime(ts_with_year, "%Y %b %d %H:%M:%S")
+    except Exception:
+        return datetime.now()
+
+def map_severity(details: str):
+    """
+    Map syslog message content to severity levels.
+    """
+    try:
+        msg = details.lower()
+        if "error" in msg or "fail" in msg:
+            return "High"
+        elif "warn" in msg:
+            return "Medium"
+        else:
+            return "Low"
+    except Exception as e:
+        logger.error(f"Severity mapping failed: {e}")
+        return "Low"
+def normalize_syslog_event(raw_event: dict):
     """
     Normalize a raw syslog event dict into SIEM schema.
     """
@@ -17,59 +45,36 @@ def normalize_syslog_event(raw_event):
             "user": "N/A",  # syslog usually doesn’t carry user info
             "host": raw_event.get("host", "Unknown"),
             "severity": map_severity(raw_event.get("details")),
-            "details": raw_event.get("details", "")
+            "details": raw_event.get("details", ""),
+            "raw": str(raw_event)
         }
         return normalized
     except Exception as e:
         logger.error(f"Normalization failed: {e}")
         return None
 
-def parse_timestamp(message):
+def parse_syslog_logs():
     """
-    Extract timestamp from syslog message if present.
-    Example syslog: "<13>Jul 21 13:00:00 hostname process: message"
+    Read syslog_test.log and insert normalized events into DB.
     """
-    try:
-        parts = message.split()
-        # Typical syslog timestamp is first 3 tokens: "Jul 21 13:00:00"
-        ts = " ".join(parts[0:3])
-        return datetime.strptime(ts, "%b %d %H:%M:%S")
-    except Exception:
-        return datetime.now()  # fallback if parsing fails
-
-def map_severity(message):
-    """
-    Map syslog message content to severity levels.
-    """
-    if "error" in message.lower() or "fail" in message.lower():
-        return "High"
-    elif "warn" in message.lower():
-        return "Medium"
-    else:
-        return "Low"
-
-def store_syslog_event(normalized_event):
-    """
-    Insert normalized syslog event into SQLite database.
-    """
-    try:
-        with engine.connect() as conn:
-            stmt = insert(events).values(**normalized_event)
-            conn.execute(stmt)
-            conn.commit()
-        logger.info("Stored syslog event in DB")
-    except Exception as e:
-        logger.error(f"DB insert failed: {e}")
+    log_file = LOG_DIR / "syslog_test.log"
+    with log_file.open() as f, engine.connect() as conn:
+        for line in f:
+            if not line.strip():
+                continue
+            raw_event = {
+                "timestamp": line[:15],  # syslog timestamp format
+                "host": "localhost",
+                "process": "syslog",
+                "details": line.strip()
+            }
+            event = normalize_syslog_event(raw_event)
+            if event:
+                stmt = insert(events).values(**event)
+                conn.execute(stmt)
+        conn.commit()
+    logger.info("[+] Syslog logs parsed and stored")
 
 
 if __name__ == "__main__":
-    # Example test run
-    sample_raw = {
-        "host": "127.0.0.1",
-        "details": "<13>Jul 21 13:00:00 testhost testapp: Test syslog message"
-    }
-
-    normalized = normalize_syslog_event(sample_raw)
-    if normalized:
-        store_syslog_event(normalized)
-        print("Event stored:", normalized)
+    parse_syslog_logs()

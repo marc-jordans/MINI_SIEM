@@ -1,23 +1,27 @@
+from pathlib import Path
+from src.database.sqlite_manager import insert_event
 from datetime import datetime
 from src.utils.logger import get_logger
 from src.database.sqlite_manager import engine, events
 from sqlalchemy import insert
 
+LOG_DIR = Path(__file__).resolve().parents[2] / "logs"
 logger = get_logger("WindowsParser")
 
-def normalize_windows_event(raw_event):
+def normalize_windows_event(log_line: str):
     """
     Normalize a raw Windows event dict into SIEM schema.
     """
     try:
         normalized = {
-            "timestamp": datetime.strptime(raw_event["timestamp"], "%Y-%m-%d %H:%M:%S"),
-            "source": raw_event.get("source", "Windows"),
-            "event_type": str(raw_event.get("event_id", "")),
-            "user": raw_event.get("user", "N/A"),
-            "host": raw_event.get("host", "localhost"),
-            "severity": map_severity(raw_event.get("event_type")),
-            "details": str(raw_event.get("details", "")),
+            "timestamp": datetime.now(),
+            "source": "Windows",
+            "event_type": "powershell_execution",
+            "user": "N/A",
+            "host": "localhost",
+            "severity": "Low",
+            "details": log_line.strip(),
+            "raw": log_line.strip()
         }
         return normalized
     except Exception as e:
@@ -50,19 +54,18 @@ def store_windows_event(normalized_event):
     except Exception as e:
         logger.error(f"DB insert failed: {e}")
 
-if __name__ == "__main__":
-    # Example test run
-    sample_raw = {
-        "timestamp": "2026-07-21 11:55:00",
-        "source": "Security",
-        "event_id": 4625,
-        "event_type": "Failure Audit",
-        "user": "DOMAIN\\jdoe",
-        "host": "localhost",
-        "details": "An account failed to log on"
-    }
 
-    normalized = normalize_windows_event(sample_raw)
-    if normalized:
-        store_windows_event(normalized)
-        print("Event stored:", normalized)
+LOG_DIR = Path(__file__).resolve().parents[2] / "logs"
+
+def parse_windows_logs():
+    log_file = LOG_DIR / "windows_test.log"
+    with log_file.open() as f:
+        for line in f:
+            if not line.strip():
+                continue
+            event = normalize_windows_event(line)
+            if event:
+                insert_event(event)
+
+if __name__ == "__main__":
+    parse_windows_logs()
